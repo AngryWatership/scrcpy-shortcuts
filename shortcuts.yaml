@@ -1,0 +1,28 @@
+# scrcpy-shortcuts configuration
+# See docs/SHORTCUTS.md for full syntax and action reference.
+
+config:
+  clipboard_bridge: false         # sync PC clipboard to Android (default: false)
+  clipboard_poll_ms: 500          # how often to check PC clipboard (ms)
+  warn_on_scrcpy_conflicts: true  # print warning if shortcut overlaps scrcpy built-in
+  scrcpy_args: []                 # extra args passed to scrcpy directly
+
+shortcuts:
+  # Navigation
+  ctrl+h:         { action: keyevent, code: HOME }
+  ctrl+b:         { action: keyevent, code: BACK }
+  ctrl+r:         { action: keyevent, code: APP_SWITCH }
+
+  # Apps — customise these with your own package names
+  # Find package names: adb shell pm list packages | grep <name>
+  ctrl+1:         { action: app, package: com.instagram.android }
+  ctrl+2:         { action: app, package: com.whatsapp }
+  ctrl+3:         { action: app, package: com.spotify.music }
+
+  # Volume
+  ctrl+up:        { action: volume, direction: up }
+  ctrl+down:      { action: volume, direction: down }
+
+  # Utility
+  ctrl+shift+s:   { action: screenshot }
+  ctrl+shift+n:   { action: keyevent, code: NOTIFICATION }
