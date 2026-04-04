@@ -1,15 +1,16 @@
 @echo off
 REM ── scrcpy-shortcuts launcher (Windows) ──
-REM Quick launch with sensible defaults.
 
 REM ── Choose mode ──────────────────────────────────────────
-REM --no-video : control only, no screen mirror (most stable)
-REM --mirror   : screen mirror + control (uses more USB bandwidth)
+REM --no-video  : launches scrcpy without video (control only)
+REM --mirror    : launches scrcpy with screen mirror
+REM --no-scrcpy : don't launch scrcpy at all, just send ADB commands
 REM
-REM If your USB connection drops, switch to --no-video mode.
-REM Audio forwarding is disabled in both modes to keep USB stable.
+REM If scrcpy crashes or USB disconnects, try --no-scrcpy mode.
+REM You can run scrcpy separately in another terminal if needed.
 
-set MODE=--no-video
+set MODE=--no-scrcpy
+REM set MODE=--no-video
 REM set MODE=--mirror
 REM ─────────────────────────────────────────────────────────
 

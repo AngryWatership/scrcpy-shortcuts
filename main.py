@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import argparse
 import logging
+import shutil
 import signal
+import subprocess
 import sys
 import threading
 from pathlib import Path
@@ -42,6 +44,11 @@ def main() -> int:
 
     logger.info("Loaded %d shortcuts from %s", len(config.shortcuts), config_path)
 
+    # ── Restart ADB to clear stale connections ──
+    # This prevents "failed to read copy response: EOF" errors
+    # that occur when ADB has a stale connection from a previous session.
+    _restart_adb_server()
+
     # ── Connect to device ──
     dispatcher = ADBDispatcher(
         device_serial=args.device,
@@ -55,8 +62,13 @@ def main() -> int:
 
     # ── Set up shutdown coordination ──
     def on_scrcpy_exit() -> None:
-        logger.info("scrcpy exited — shutting down")
-        shutdown_event.set()
+        if args.no_scrcpy:
+            return  # not relevant
+        logger.warning(
+            "scrcpy exited. Shortcuts are still active (ADB-only mode). "
+            "Press Ctrl+C to quit."
+        )
+        # Don't shut down — keep shortcuts running without scrcpy
 
     def signal_handler(sig: int, frame: object) -> None:
         logger.info("Received signal %d — shutting down", sig)
@@ -66,19 +78,26 @@ def main() -> int:
     if hasattr(signal, "SIGTERM"):
         signal.signal(signal.SIGTERM, signal_handler)
 
-    # ── Start scrcpy ──
-    process_mgr = ProcessManager(
-        mirror=args.mirror,
-        no_video=not args.mirror,
-        extra_args=config.app_config.scrcpy_args,
-        on_exit=on_scrcpy_exit,
-    )
-    try:
-        process_mgr.start()
-    except ProcessManagerError as e:
-        logger.error("%s", e)
-        dispatcher.disconnect()
-        return 1
+    # ── Start scrcpy (unless --no-scrcpy) ──
+    process_mgr: ProcessManager | None = None
+    if not args.no_scrcpy:
+        process_mgr = ProcessManager(
+            mirror=args.mirror,
+            no_video=not args.mirror,
+            extra_args=config.app_config.scrcpy_args,
+            on_exit=on_scrcpy_exit,
+        )
+        try:
+            process_mgr.start()
+        except ProcessManagerError as e:
+            logger.warning("%s", e)
+            logger.warning(
+                "Continuing without scrcpy — shortcuts will fire via ADB only. "
+                "Launch scrcpy separately if you need screen mirroring."
+            )
+            process_mgr = None
+    else:
+        logger.info("Running without scrcpy (--no-scrcpy mode)")
 
     # ── Start shortcut engine ──
     engine = ShortcutEngine(config_path=config_path, dispatcher=dispatcher)
@@ -86,7 +105,8 @@ def main() -> int:
         engine.start()
     except ConfigError as e:
         logger.error("Configuration error:\n%s", e)
-        process_mgr.stop()
+        if process_mgr:
+            process_mgr.stop()
         dispatcher.disconnect()
         return 1
 
@@ -100,7 +120,8 @@ def main() -> int:
         clipboard.start()
 
     # ── Main loop — wait for shutdown signal ──
-    logger.info("Ready. Shortcuts are active. Press Ctrl+C to quit.")
+    mode_desc = "ADB-only" if args.no_scrcpy else ("mirror" if args.mirror else "no-video")
+    logger.info("Ready. Shortcuts are active (%s mode). Press Ctrl+C to quit.", mode_desc)
 
     try:
         while not shutdown_event.is_set():
@@ -113,11 +134,41 @@ def main() -> int:
     if clipboard:
         clipboard.stop()
     engine.stop()
-    process_mgr.stop()
+    if process_mgr:
+        process_mgr.stop()
     dispatcher.disconnect()
 
     logger.info("Done.")
     return 0
+
+
+def _restart_adb_server() -> None:
+    """Kill and restart the ADB server to clear stale connections.
+
+    This fixes the common "failed to read copy response: EOF" error
+    that happens when scrcpy tries to push its server JAR after a
+    previous ADB session left a stale USB connection.
+    """
+    adb = shutil.which("adb") or shutil.which("adb.exe")
+    if not adb:
+        return
+
+    import platform
+    flags = 0x08000000 if platform.system() == "Windows" else 0  # CREATE_NO_WINDOW
+
+    logger.info("Restarting ADB server...")
+    try:
+        subprocess.run(
+            [adb, "kill-server"],
+            capture_output=True, timeout=5, creationflags=flags,
+        )
+        subprocess.run(
+            [adb, "start-server"],
+            capture_output=True, timeout=10, creationflags=flags,
+        )
+        logger.info("ADB server restarted")
+    except Exception as e:
+        logger.debug("ADB restart failed (non-fatal): %s", e)
 
 
 def parse_args() -> argparse.Namespace:
@@ -130,11 +181,19 @@ def parse_args() -> argparse.Namespace:
         default="shortcuts.yaml",
         help="Path to shortcuts YAML config (default: shortcuts.yaml)",
     )
-    parser.add_argument(
+
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
         "--mirror",
         action="store_true",
         help="Launch scrcpy with video mirroring (H.265, 60fps, 1920px)",
     )
+    mode.add_argument(
+        "--no-scrcpy",
+        action="store_true",
+        help="Don't launch scrcpy — send shortcuts via ADB only",
+    )
+
     parser.add_argument(
         "--device",
         default=None,
