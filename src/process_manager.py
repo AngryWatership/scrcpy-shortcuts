@@ -15,12 +15,11 @@ from typing import Callable
 
 logger = logging.getLogger(__name__)
 
-# Default flags for --mirror mode
 MIRROR_DEFAULTS = [
     "--video-codec=h265",
     "--max-fps=60",
     "--max-size=1920",
-    "--no-audio",  # audio forwarding can destabilise USB connections
+    "--no-audio",
 ]
 
 
@@ -52,8 +51,7 @@ class ProcessManager:
             raise ProcessManagerError(
                 "scrcpy not found on PATH. Install scrcpy and ensure it is "
                 "accessible from your terminal.\n"
-                "  → https://github.com/Genymobile/scrcpy\n"
-                "  On WSL, you can alias the Windows scrcpy.exe — see docs/WSL.md"
+                "  https://github.com/Genymobile/scrcpy"
             )
 
         cmd = [scrcpy]
@@ -69,14 +67,11 @@ class ProcessManager:
 
         try:
             self._proc = subprocess.Popen(
-                cmd,
-                stdout=None,  # inherit — forward to terminal
-                stderr=None,  # inherit — forward to terminal
+                cmd, stdout=None, stderr=None,
             )
         except OSError as e:
             raise ProcessManagerError(f"Failed to start scrcpy: {e}") from e
 
-        # Monitor in background
         self._monitor_thread = threading.Thread(
             target=self._monitor, daemon=True, name="scrcpy-monitor"
         )
