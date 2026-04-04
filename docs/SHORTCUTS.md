@@ -208,22 +208,20 @@ shortcuts:
 
 ## Built-in scrcpy shortcuts (for reference)
 
-These are scrcpy's own shortcuts as of scrcpy v2.x. If you define the same combo, a warning is printed at startup. Your shortcut takes precedence by default.
-
-Scrcpy may change its shortcuts across versions. Run `scrcpy --help` to check your version's actual bindings.
+This tool launches scrcpy with `--shortcut-mod=lctrl`, so scrcpy's own shortcuts use **Left Ctrl** instead of the default (which would conflict with our Alt shortcuts). The table below shows the combos as configured by this tool:
 
 | Combo | scrcpy action |
 |-------|--------------|
-| Ctrl+H | Home |
-| Ctrl+B / Ctrl+Backspace | Back |
-| Ctrl+N | Notifications |
-| Ctrl+P | Power |
-| Ctrl+S | Settings |
-| Ctrl+M | Mute |
-| Ctrl+↑ / Ctrl+↓ | Volume |
-| Ctrl+Z | Rotate |
-| Ctrl+F | Toggle fullscreen |
-| Ctrl+X | Resize to fit |
+| LCtrl+H | Home |
+| LCtrl+B | Back |
+| LCtrl+N | Notifications |
+| LCtrl+P | Power |
+| LCtrl+S | Settings |
+| LCtrl+M | Mute |
+| LCtrl+↑ / LCtrl+↓ | Volume |
+| LCtrl+Z | Rotate |
+| LCtrl+F | Toggle fullscreen |
+| LCtrl+X | Resize to fit |
 
 ---
 

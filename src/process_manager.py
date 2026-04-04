@@ -20,6 +20,7 @@ MIRROR_DEFAULTS = [
     "--max-fps=60",
     "--max-size=1920",
     "--no-audio",
+    "--shortcut-mod=lctrl",  # move scrcpy's shortcuts to Left Ctrl, freeing Alt for ours
 ]
 
 
@@ -57,7 +58,7 @@ class ProcessManager:
         cmd = [scrcpy]
 
         if self._no_video and not self._mirror:
-            cmd.extend(["--no-video", "--no-audio"])
+            cmd.extend(["--no-video", "--no-audio", "--shortcut-mod=lctrl"])
         elif self._mirror:
             cmd.extend(MIRROR_DEFAULTS)
 
