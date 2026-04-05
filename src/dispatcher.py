@@ -290,7 +290,6 @@ class ADBDispatcher:
 
     def _action_swipe(self, params: dict[str, Any]) -> None:
         if "direction" in params:
-            # Named direction — resolve from screen center
             direction = str(params["direction"]).lower()
             distance_name = str(params.get("distance", "medium")).lower()
             fraction = SWIPE_DISTANCE_FRACTIONS.get(distance_name, 0.35)
@@ -316,7 +315,16 @@ class ADBDispatcher:
             to_y = int(params["to_y"])
             duration = int(params.get("duration_ms", 300))
 
-        self._shell_exec(f"input swipe {from_x} {from_y} {to_x} {to_y} {duration}")
+        # Use direct adb call instead of persistent shell — input swipe
+        # doesn't work reliably through persistent stdin on some devices
+        adb = _find_adb()
+        cmd = [adb]
+        if self._device_serial:
+            cmd.extend(["-s", self._device_serial])
+        cmd.extend(["shell", "input", "swipe",
+                     str(from_x), str(from_y), str(to_x), str(to_y), str(duration)])
+        logger.debug("Swipe: %s", " ".join(cmd))
+        subprocess.run(cmd, capture_output=True, timeout=10, creationflags=_CREATION_FLAGS)
 
     def _action_text(self, params: dict[str, Any]) -> None:
         value = str(params["value"])
