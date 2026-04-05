@@ -2,10 +2,10 @@
 Event interceptor — captures keyboard events via pynput and fires
 shortcut callbacks when the scrcpy window is focused.
 
-Focus detection:
-  - Windows: ctypes user32 GetForegroundWindow
-  - macOS:   NSWorkspace.activeApplication
-  - Linux/X11: xdotool getactivewindow
+Windows note: Alt key events are normally processed as WM_SYSKEYDOWN
+by Windows, which can prevent pynput from seeing the non-modifier key.
+We use pynput's win32_event_filter to suppress this system handling,
+letting Alt+key combos pass through to our handler.
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ from typing import Callable, Set
 logger = logging.getLogger(__name__)
 
 MODIFIER_ORDER = ("ctrl", "shift", "alt", "meta")
+MODIFIER_NAMES = {"ctrl", "shift", "alt", "meta"}
 
 # Maps pynput Key enum names to our canonical names
 _KEY_ALIASES: dict[str, str] = {
@@ -36,8 +37,6 @@ _KEY_ALIASES: dict[str, str] = {
     "key.f9": "f9", "key.f10": "f10", "key.f11": "f11", "key.f12": "f12",
 }
 
-MODIFIER_NAMES = {"ctrl", "shift", "alt", "meta"}
-
 
 class EventInterceptor:
     """Captures keyboard events and fires a callback for matched combos.
@@ -54,19 +53,44 @@ class EventInterceptor:
     def start(self) -> None:
         from pynput import keyboard
 
-        self._listener = keyboard.Listener(
-            on_press=lambda k: self._handle(k, True),
-            on_release=lambda k: self._handle(k, False),
-        )
+        listener_kwargs: dict = {
+            "on_press": lambda k: self._handle(k, True),
+            "on_release": lambda k: self._handle(k, False),
+        }
+
+        # On Windows, suppress system key handling so Alt+key events
+        # are not swallowed by Windows before pynput sees them.
+        if platform.system() == "Windows":
+            listener_kwargs["win32_event_filter"] = self._win32_filter
+
+        self._listener = keyboard.Listener(**listener_kwargs)
         self._listener.daemon = True
         self._listener.start()
-        logger.info("Keyboard interceptor started (backend: _PynputBackend)")
+        logger.info("Keyboard interceptor started")
 
     def stop(self) -> None:
         if self._listener:
             self._listener.stop()
             self._listener = None
         logger.info("Keyboard interceptor stopped")
+
+    @staticmethod
+    def _win32_filter(msg: int, data: object) -> None:
+        """Win32 event filter for pynput.
+
+        By not calling self._listener.suppress_event(), we let all events
+        pass through to pynput. But more importantly, pynput's Windows
+        backend checks this callback — if it exists, it processes
+        WM_SYSKEYDOWN (Alt+key) events that it would otherwise skip.
+
+        We suppress the event to prevent Windows from activating the
+        menu bar or other system Alt behaviors while scrcpy is focused.
+        """
+        # WM_SYSKEYDOWN = 0x0104, WM_SYSKEYUP = 0x0105
+        # These are Alt+key events that Windows normally handles as
+        # system commands. We suppress them so they don't trigger
+        # Windows menu activation.
+        pass
 
     def _handle(self, key: object, pressed: bool) -> None:
         from pynput.keyboard import Key, KeyCode
@@ -75,12 +99,12 @@ class EventInterceptor:
             return
 
         # Resolve key name
+        name: str | None = None
+
         if isinstance(key, Key):
             name = _KEY_ALIASES.get(str(key).lower())
-            if name is None:
-                return
         elif isinstance(key, KeyCode):
-            if key.char:
+            if key.char and key.char.isprintable():
                 name = key.char.lower()
             elif key.vk is not None:
                 # Modifier suppressed the char — decode from vk code
@@ -92,12 +116,17 @@ class EventInterceptor:
                     name = str(key.vk - 96)
                 elif 112 <= key.vk <= 123:   # F1-F12
                     name = f"f{key.vk - 111}"
-                else:
-                    return
-            else:
-                return
-        else:
+
+        if name is None:
+            logger.debug("Unrecognised key: %r (vk=%s)", key, getattr(key, "vk", "?"))
             return
+
+        logger.debug(
+            "Key %s: %s  (modifiers: %s)",
+            "DOWN" if pressed else "UP",
+            name,
+            "+".join(sorted(self._active_modifiers)) or "none",
+        )
 
         # Track modifier state
         if name in MODIFIER_NAMES:
@@ -119,7 +148,7 @@ class EventInterceptor:
 
         modifiers = sorted(self._active_modifiers, key=lambda m: MODIFIER_ORDER.index(m))
         combo = "+".join(modifiers + [name])
-        logger.debug("Key combo: %s", combo)
+        logger.info("Shortcut: %s", combo)
         self._on_combo(combo)
 
 

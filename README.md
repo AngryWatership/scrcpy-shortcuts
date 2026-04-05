@@ -97,6 +97,7 @@ python main.py --no-video --verbose
 |-----|-------------|
 | [Architecture](docs/ARCHITECTURE.md) | System design, component breakdown, data flow |
 | [Shortcuts reference](docs/SHORTCUTS.md) | All supported actions and config syntax |
+| [scrcpy shortcuts](docs/SCRCPY_SHORTCUTS.md) | scrcpy's own built-in keyboard and mouse shortcuts |
 | [WSL guide](docs/WSL.md) | Setup, USB access, keyboard backends for WSL |
 | [Progress](docs/PROGRESS.md) | Milestone tracker and task board |
 | [Contributing](docs/CONTRIBUTING.md) | How to contribute, code style, PR process |

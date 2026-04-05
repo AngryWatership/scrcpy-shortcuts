@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 
 # ── Action definitions ──────────────────────────────────────────────
 
-VALID_ACTIONS = {"keyevent", "app", "volume", "screenshot", "swipe", "text", "shell"}
+VALID_ACTIONS = {"keyevent", "app", "volume", "screenshot", "swipe", "text", "shell", "chain"}
 
 REQUIRED_PARAMS: dict[str, list[str]] = {
     "keyevent": ["code"],
@@ -30,6 +30,7 @@ REQUIRED_PARAMS: dict[str, list[str]] = {
     "swipe": [],  # either 'direction' or coordinate set — validated separately
     "text": ["value"],
     "shell": ["cmd"],
+    "chain": ["steps"],
 }
 
 VALID_VOLUME_DIRECTIONS = {"up", "down"}
@@ -286,6 +287,39 @@ def _parse_action(raw_combo: str, action_def: Any) -> ShortcutAction:
             "Shortcut '%s': 'shell' action runs arbitrary commands — use with care",
             raw_combo,
         )
+
+    elif action_type == "chain":
+        steps = params["steps"]
+        if not isinstance(steps, list) or len(steps) == 0:
+            raise ConfigError(
+                f"Shortcut '{raw_combo}': chain 'steps' must be a non-empty list"
+            )
+        for i, step in enumerate(steps):
+            if not isinstance(step, dict):
+                raise ConfigError(
+                    f"Shortcut '{raw_combo}': chain step {i + 1} must be a mapping"
+                )
+            if "delay" in step:
+                val = step["delay"]
+                if not isinstance(val, (int, float)) or val < 0:
+                    raise ConfigError(
+                        f"Shortcut '{raw_combo}': chain step {i + 1} delay must be >= 0 (ms)"
+                    )
+            elif "action" in step:
+                # Validate the inner action (but not recursively — no nested chains)
+                inner_type = str(step["action"]).lower()
+                if inner_type == "chain":
+                    raise ConfigError(
+                        f"Shortcut '{raw_combo}': chain step {i + 1} cannot be another chain"
+                    )
+                if inner_type not in VALID_ACTIONS:
+                    raise ConfigError(
+                        f"Shortcut '{raw_combo}': chain step {i + 1} unknown action '{inner_type}'"
+                    )
+            else:
+                raise ConfigError(
+                    f"Shortcut '{raw_combo}': chain step {i + 1} must have 'action' or 'delay'"
+                )
 
     return ShortcutAction(action=action_type, params=params, raw_combo=raw_combo)
 

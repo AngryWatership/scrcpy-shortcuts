@@ -330,6 +330,22 @@ class ADBDispatcher:
         cmd = str(params["cmd"])
         self._shell_exec(cmd)
 
+    def _action_chain(self, params: dict[str, Any]) -> None:
+        """Execute a sequence of actions with optional delays between them."""
+        import time
+        steps = params["steps"]
+        for step in steps:
+            if "delay" in step:
+                ms = int(step["delay"])
+                time.sleep(ms / 1000.0)
+            elif "action" in step:
+                inner = ShortcutAction(
+                    action=str(step["action"]).lower(),
+                    params={k: v for k, v in step.items() if k != "action"},
+                    raw_combo="(chain step)",
+                )
+                self.dispatch(inner)
+
 
 # ── Helpers ─────────────────────────────────────────────────────────
 
