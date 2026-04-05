@@ -20,7 +20,9 @@ MIRROR_DEFAULTS = [
     "--max-fps=60",
     "--max-size=1920",
     "--no-audio",
-    "--shortcut-mod=lctrl",  # move scrcpy's shortcuts to Left Ctrl, freeing Alt for ours
+    "--shortcut-mod=lctrl",
+    "--always-on-top",
+    "--window-borderless",
 ]
 
 

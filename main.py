@@ -18,6 +18,7 @@ from pathlib import Path
 from src.clipboard import ClipboardBridge
 from src.dispatcher import ADBDispatcher, ADBError
 from src.engine import ShortcutEngine
+from src.overlay import DragOverlay
 from src.process_manager import ProcessManager, ProcessManagerError
 from src.schema import ConfigError, load_config
 
@@ -79,6 +80,12 @@ def main() -> int:
         dispatcher.disconnect()
         return 1
 
+    # ── Drag overlay (mirror + borderless only) ──
+    overlay: DragOverlay | None = None
+    if args.mirror:
+        overlay = DragOverlay()
+        overlay.start()
+
     # ── Start shortcut engine ──
     engine = ShortcutEngine(config_path=config_path, dispatcher=dispatcher)
     try:
@@ -110,6 +117,8 @@ def main() -> int:
 
     # ── Shutdown ──
     logger.info("Shutting down...")
+    if overlay:
+        overlay.stop()
     if clipboard:
         clipboard.stop()
     engine.stop()
