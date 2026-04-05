@@ -140,7 +140,9 @@ class EventInterceptor:
             return
 
         # Only fire if scrcpy is focused
-        if not self._focus_checker():
+        focused = self._focus_checker()
+        if not focused:
+            logger.debug("Ignored (scrcpy not focused)")
             return
 
         if not self._active_modifiers:
@@ -178,7 +180,11 @@ def _check_focus_windows() -> bool:
         length = user32.GetWindowTextLengthW(hwnd)
         buf = ctypes.create_unicode_buffer(length + 1)
         user32.GetWindowTextW(hwnd, buf, length + 1)
-        return "scrcpy" in buf.value.lower()
+        title = buf.value.lower()
+        is_scrcpy = "scrcpy" in title
+        if not is_scrcpy:
+            logger.debug("Focus: '%s' (not scrcpy)", buf.value)
+        return is_scrcpy
     except Exception:
         return True
 
