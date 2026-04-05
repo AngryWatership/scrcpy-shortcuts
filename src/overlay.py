@@ -1,8 +1,12 @@
 """
-Drag overlay — a tiny transparent window that sits on top of the scrcpy
-borderless window and provides a drag handle.
+Drag overlay — tiny corner handles for moving and resizing the
+borderless scrcpy window.
 
-Windows only. Uses tkinter (ships with Python) and ctypes.
+Top-left corner: drag to move.
+Bottom-right corner: drag to resize.
+
+Both handles are fully invisible until the mouse enters their zone.
+Windows only. Uses tkinter + ctypes.
 """
 
 from __future__ import annotations
@@ -18,20 +22,16 @@ _IS_WINDOWS = platform.system() == "Windows"
 
 
 class DragOverlay:
-    """Transparent overlay with a drag handle for borderless scrcpy.
+    """Corner handles for borderless scrcpy: move (top-left) and resize (bottom-right)."""
 
-    On non-Windows platforms, start() is a no-op.
-    """
-
-    HANDLE_W = 40
-    HANDLE_H = 10
+    HANDLE_SIZE = 14
     HANDLE_COLOR = "#888888"
     POLL_MS = 200
 
     def __init__(self) -> None:
         self._thread: threading.Thread | None = None
         self._stop_event = threading.Event()
-        self._root = None  # type: ignore
+        self._roots: list = []
 
     def start(self) -> None:
         if not _IS_WINDOWS:
@@ -45,9 +45,9 @@ class DragOverlay:
 
     def stop(self) -> None:
         self._stop_event.set()
-        if self._root:
+        for root in self._roots:
             try:
-                self._root.after(0, self._root.destroy)
+                root.after(0, root.destroy)
             except Exception:
                 pass
 
@@ -60,7 +60,6 @@ class DragOverlay:
         kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
 
         PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
-        SWP_NOSIZE = 0x0001
         SWP_NOACTIVATE = 0x0010
 
         def find_scrcpy_hwnd() -> int | None:
@@ -85,15 +84,15 @@ class DragOverlay:
             user32.EnumWindows(callback, 0)
             return result[0] if result else None
 
-        def get_window_rect(hwnd: int) -> tuple[int, int, int, int]:
+        def get_rect(hwnd: int) -> tuple[int, int, int, int]:
             rect = ctypes.wintypes.RECT()
             user32.GetWindowRect(hwnd, ctypes.byref(rect))
             return rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
 
-        def move_window(hwnd: int, x: int, y: int) -> None:
-            user32.SetWindowPos(hwnd, 0, x, y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE)
+        def set_pos(hwnd: int, x: int, y: int, w: int, h: int) -> None:
+            user32.SetWindowPos(hwnd, 0, x, y, w, h, SWP_NOACTIVATE)
 
-        # Wait for scrcpy window
+        # Wait for scrcpy
         hwnd = None
         for _ in range(50):
             if self._stop_event.is_set():
@@ -109,89 +108,146 @@ class DragOverlay:
 
         logger.info("Drag overlay attached to scrcpy window")
 
-        sx, sy, sw, sh = get_window_rect(hwnd)
+        sx, sy, sw, sh = get_rect(hwnd)
+        hs = self.HANDLE_SIZE
 
-        root = tk.Tk()
-        self._root = root
-        root.title("")
-        root.overrideredirect(True)
-        root.attributes("-topmost", True)
-        root.attributes("-alpha", 0.01)
-        root.configure(bg="black")
+        # ── Move handle (top-left) ──
 
-        overlay_h = self.HANDLE_H + 4
-        root.geometry(f"{sw}x{overlay_h}+{sx}+{sy}")
+        move_root = tk.Tk()
+        move_root.title("")
+        move_root.overrideredirect(True)
+        move_root.attributes("-topmost", True)
+        move_root.attributes("-alpha", 0.0)
+        move_root.geometry(f"{hs}x{hs}+{sx}+{sy}")
 
-        handle = tk.Frame(root, bg=self.HANDLE_COLOR, cursor="fleur",
-                          width=self.HANDLE_W, height=self.HANDLE_H)
-        handle.place(relx=0.5, y=2, anchor="n")
+        move_handle = tk.Frame(move_root, bg=self.HANDLE_COLOR, cursor="fleur",
+                               width=hs, height=hs)
+        move_handle.pack(fill="both", expand=True)
 
-        drag_active = False
-        drag_start_x = 0
-        drag_start_y = 0
+        move_dragging = False
+        move_sx = 0
+        move_sy = 0
 
-        def on_enter(_: tk.Event) -> None:
-            root.attributes("-alpha", 0.7)
+        def move_enter(_: tk.Event) -> None:
+            move_root.attributes("-alpha", 0.6)
 
-        def on_leave(_: tk.Event) -> None:
-            nonlocal drag_active
-            if not drag_active:
-                root.attributes("-alpha", 0.01)
+        def move_leave(_: tk.Event) -> None:
+            nonlocal move_dragging
+            if not move_dragging:
+                move_root.attributes("-alpha", 0.0)
 
-        def on_press(e: tk.Event) -> None:
-            nonlocal drag_active, drag_start_x, drag_start_y
-            drag_active = True
-            drag_start_x = e.x_root
-            drag_start_y = e.y_root
+        def move_press(e: tk.Event) -> None:
+            nonlocal move_dragging, move_sx, move_sy
+            move_dragging = True
+            move_sx = e.x_root
+            move_sy = e.y_root
 
-        def on_drag(e: tk.Event) -> None:
-            nonlocal drag_active, drag_start_x, drag_start_y
-            if not drag_active:
+        def move_drag(e: tk.Event) -> None:
+            nonlocal move_dragging, move_sx, move_sy
+            if not move_dragging:
                 return
-            dx = e.x_root - drag_start_x
-            dy = e.y_root - drag_start_y
-            drag_start_x = e.x_root
-            drag_start_y = e.y_root
-            ox = root.winfo_x() + dx
-            oy = root.winfo_y() + dy
-            root.geometry(f"+{ox}+{oy}")
-            move_window(hwnd, ox, oy)
+            dx = e.x_root - move_sx
+            dy = e.y_root - move_sy
+            move_sx = e.x_root
+            move_sy = e.y_root
+            # Move the move handle
+            mx = move_root.winfo_x() + dx
+            my = move_root.winfo_y() + dy
+            move_root.geometry(f"+{mx}+{my}")
+            # Move scrcpy
+            cx, cy, cw, ch = get_rect(hwnd)
+            set_pos(hwnd, cx + dx, cy + dy, cw, ch)
+            # Move resize handle too
+            resize_root.geometry(f"+{cx + dx + cw - hs}+{cy + dy + ch - hs}")
 
-        def on_release(_: tk.Event) -> None:
-            nonlocal drag_active
-            drag_active = False
-            mx = root.winfo_pointerx()
-            my = root.winfo_pointery()
-            ox = root.winfo_x()
-            oy = root.winfo_y()
-            ow = root.winfo_width()
-            oh = root.winfo_height()
-            if not (ox <= mx <= ox + ow and oy <= my <= oy + oh):
-                root.attributes("-alpha", 0.01)
+        def move_release(_: tk.Event) -> None:
+            nonlocal move_dragging
+            move_dragging = False
+            move_root.attributes("-alpha", 0.0)
 
-        handle.bind("<Enter>", on_enter)
-        handle.bind("<Leave>", on_leave)
-        handle.bind("<ButtonPress-1>", on_press)
-        handle.bind("<B1-Motion>", on_drag)
-        handle.bind("<ButtonRelease-1>", on_release)
-        root.bind("<Enter>", on_enter)
-        root.bind("<Leave>", on_leave)
+        move_handle.bind("<Enter>", move_enter)
+        move_handle.bind("<Leave>", move_leave)
+        move_handle.bind("<ButtonPress-1>", move_press)
+        move_handle.bind("<B1-Motion>", move_drag)
+        move_handle.bind("<ButtonRelease-1>", move_release)
 
+        # ── Resize handle (bottom-right) ──
+
+        resize_root = tk.Toplevel(move_root)
+        resize_root.title("")
+        resize_root.overrideredirect(True)
+        resize_root.attributes("-topmost", True)
+        resize_root.attributes("-alpha", 0.0)
+        resize_root.geometry(f"{hs}x{hs}+{sx + sw - hs}+{sy + sh - hs}")
+
+        resize_handle = tk.Frame(resize_root, bg=self.HANDLE_COLOR, cursor="size_nw_se",
+                                 width=hs, height=hs)
+        resize_handle.pack(fill="both", expand=True)
+
+        resize_dragging = False
+        resize_sx = 0
+        resize_sy = 0
+
+        def resize_enter(_: tk.Event) -> None:
+            resize_root.attributes("-alpha", 0.6)
+
+        def resize_leave(_: tk.Event) -> None:
+            nonlocal resize_dragging
+            if not resize_dragging:
+                resize_root.attributes("-alpha", 0.0)
+
+        def resize_press(e: tk.Event) -> None:
+            nonlocal resize_dragging, resize_sx, resize_sy
+            resize_dragging = True
+            resize_sx = e.x_root
+            resize_sy = e.y_root
+
+        def resize_drag(e: tk.Event) -> None:
+            nonlocal resize_dragging, resize_sx, resize_sy
+            if not resize_dragging:
+                return
+            dx = e.x_root - resize_sx
+            dy = e.y_root - resize_sy
+            resize_sx = e.x_root
+            resize_sy = e.y_root
+            # Resize scrcpy
+            cx, cy, cw, ch = get_rect(hwnd)
+            nw = max(100, cw + dx)
+            nh = max(100, ch + dy)
+            set_pos(hwnd, cx, cy, nw, nh)
+            # Reposition resize handle
+            resize_root.geometry(f"+{cx + nw - hs}+{cy + nh - hs}")
+
+        def resize_release(_: tk.Event) -> None:
+            nonlocal resize_dragging
+            resize_dragging = False
+            resize_root.attributes("-alpha", 0.0)
+
+        resize_handle.bind("<Enter>", resize_enter)
+        resize_handle.bind("<Leave>", resize_leave)
+        resize_handle.bind("<ButtonPress-1>", resize_press)
+        resize_handle.bind("<B1-Motion>", resize_drag)
+        resize_handle.bind("<ButtonRelease-1>", resize_release)
+
+        self._roots = [move_root, resize_root]
+
+        # Poll scrcpy position to keep handles aligned
         def poll() -> None:
             if self._stop_event.is_set():
-                root.destroy()
+                move_root.destroy()
                 return
             try:
-                if not drag_active and user32.IsWindow(hwnd):
-                    nx, ny, nw, nh = get_window_rect(hwnd)
-                    root.geometry(f"{nw}x{overlay_h}+{nx}+{ny}")
+                if not move_dragging and not resize_dragging and user32.IsWindow(hwnd):
+                    nx, ny, nw, nh = get_rect(hwnd)
+                    move_root.geometry(f"{hs}x{hs}+{nx}+{ny}")
+                    resize_root.geometry(f"{hs}x{hs}+{nx + nw - hs}+{ny + nh - hs}")
             except Exception:
                 pass
-            root.after(self.POLL_MS, poll)
+            move_root.after(self.POLL_MS, poll)
 
-        root.after(self.POLL_MS, poll)
+        move_root.after(self.POLL_MS, poll)
 
         try:
-            root.mainloop()
+            move_root.mainloop()
         except Exception:
             pass
