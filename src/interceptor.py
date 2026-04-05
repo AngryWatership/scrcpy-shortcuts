@@ -172,7 +172,12 @@ def _build_focus_checker() -> Callable[[], bool]:
 
 
 def _check_focus_windows() -> bool:
-    """Check if scrcpy is focused on Windows."""
+    """Check if scrcpy is focused on Windows.
+
+    scrcpy's window title is usually the device model (e.g. 'SM-N960F'),
+    not 'scrcpy'. We cache the scrcpy window title on first match and
+    reuse it for subsequent checks.
+    """
     try:
         import ctypes
         user32 = ctypes.windll.user32  # type: ignore[attr-defined]
@@ -180,13 +185,40 @@ def _check_focus_windows() -> bool:
         length = user32.GetWindowTextLengthW(hwnd)
         buf = ctypes.create_unicode_buffer(length + 1)
         user32.GetWindowTextW(hwnd, buf, length + 1)
-        title = buf.value.lower()
-        is_scrcpy = "scrcpy" in title
-        if not is_scrcpy:
-            logger.debug("Focus: '%s' (not scrcpy)", buf.value)
-        return is_scrcpy
+        title = buf.value
+
+        if not title:
+            return False
+
+        # Check against known scrcpy window title
+        if _check_focus_windows._scrcpy_title:
+            return title == _check_focus_windows._scrcpy_title
+
+        # First time: detect scrcpy window by process name
+        import ctypes.wintypes
+        pid = ctypes.wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+
+        # Get process name from PID
+        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+        kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+        handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid.value)
+        if handle:
+            exe_buf = ctypes.create_unicode_buffer(260)
+            size = ctypes.wintypes.DWORD(260)
+            kernel32.QueryFullProcessImageNameW(handle, 0, exe_buf, ctypes.byref(size))
+            kernel32.CloseHandle(handle)
+            exe_name = exe_buf.value.lower()
+            if "scrcpy" in exe_name:
+                _check_focus_windows._scrcpy_title = title
+                logger.info("Detected scrcpy window: '%s'", title)
+                return True
+
+        return False
     except Exception:
         return True
+
+_check_focus_windows._scrcpy_title = None  # type: ignore[attr-defined]
 
 
 def _check_focus_macos() -> bool:
